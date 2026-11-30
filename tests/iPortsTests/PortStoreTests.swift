@@ -6,6 +6,51 @@ import XCTest
 
 final class PortStoreTests: XCTestCase {
     @MainActor
+    func testPowerReportIncludesBatteryWithoutSubtractingChargingFromSystemLoad() throws {
+        let domain = "local.iports.tests.\(UUID().uuidString)"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { preferences.removePersistentDomain(forName: domain) }
+        let store = PortStore(
+            snapshot: ScanSnapshot(
+                devices: [], machine: MachineInfo(identifier: "MacBookPro18,1"),
+                systemPower: SystemPowerReading(
+                    systemWatts: 20, inputWatts: 50,
+                    battery: BatteryReading(
+                        percentage: 72, healthPercentage: 91.2, chargeState: .charging,
+                        voltage: 12, currentMA: 2_500))),
+            preferences: preferences)
+        let report = try XCTUnwrap(store.systemPowerReport)
+        XCTAssertTrue(report.contains("当前电量：72%"))
+        XCTAssertTrue(report.contains("容量健康度（估算）：91.2%"))
+        XCTAssertTrue(report.contains("+30.00 W"))
+        XCTAssertTrue(report.contains("未归属功率：20.00 W"))
+        XCTAssertEqual(store.hardwarePowerBreakdown.unattributedWatts, 20)
+    }
+
+    @MainActor
+    func testPowerReportIncludesUnavailableHardwareAndIsIndependentOfDeviceFilters() throws {
+        let domain = "local.iports.tests.\(UUID().uuidString)"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { preferences.removePersistentDomain(forName: domain) }
+        let device = PortDevice(
+            id: "usb", kind: .usb, name: "Keyboard", subtitle: "USB", connection: "12 Mb/s",
+            power: PowerBudget(milliamps: 100), route: PortRoute(connector: .usbC, number: 1))
+        let store = PortStore(
+            snapshot: ScanSnapshot(
+                devices: [device], machine: MachineInfo(identifier: "Mac14,12"),
+                systemPower: SystemPowerReading(systemWatts: 10, inputWatts: 30)), preferences: preferences)
+        let report = try XCTUnwrap(store.systemPowerReport)
+        store.filter = .storage
+        store.search = "does not match"
+        XCTAssertTrue(store.visibleConnections.isEmpty)
+        XCTAssertEqual(store.systemPowerReport, report)
+        XCTAssertTrue(report.contains("外部电源输入：30.00 W"))
+        XCTAssertTrue(report.contains("未归属功率：10.00 W"))
+        XCTAssertTrue(report.contains("CPU：无法读取"))
+        XCTAssertTrue(report.contains("USB 分配 0.50 W（非实测，不计入分布）"))
+    }
+
+    @MainActor
     private func fixture(_ identifier: String = "Mac999,99", devices: [PortDevice] = []) throws -> (
         PortStore, UserDefaults, String
     ) {

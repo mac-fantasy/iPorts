@@ -2,7 +2,7 @@ import AppKit
 import PortsCore
 import SwiftUI
 
-private enum Palette {
+enum Palette {
     static let background = Color(red: 0.055, green: 0.067, blue: 0.083)
     static let surface = Color(red: 0.085, green: 0.10, blue: 0.12)
     static let raised = Color(red: 0.12, green: 0.14, blue: 0.16)
@@ -15,21 +15,31 @@ struct PortsPanel: View {
     @ObservedObject var store: PortStore
     var updater: AppUpdater? = nil
 
+    private var showsPower: Bool {
+        store.showsSystemPower || store.selectedModelPort?.connector == .power
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
-            if store.showModelMap {
-                ModelMapView(store: store)
+            if showsPower {
+                Rectangle().fill(Palette.line).frame(height: 1)
+                SystemPowerDetailView(store: store)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                summary
+                if store.showModelMap {
+                    ModelMapView(store: store)
+                } else {
+                    summary
+                }
+                filters
+                Rectangle().fill(Palette.line).frame(height: 1)
+                HStack(spacing: 0) {
+                    deviceList.frame(width: 245)
+                    Rectangle().fill(Palette.line).frame(width: 1)
+                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.frame(maxHeight: .infinity)
             }
-            filters
-            Rectangle().fill(Palette.line).frame(height: 1)
-            HStack(spacing: 0) {
-                deviceList.frame(width: 245)
-                Rectangle().fill(Palette.line).frame(width: 1)
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }.frame(maxHeight: .infinity)
             footer
         }
         .frame(width: PanelLayout.width, height: PanelLayout.height)
@@ -43,12 +53,8 @@ struct PortsPanel: View {
 
     private var header: some View {
         HStack(spacing: 11) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 11).fill(Palette.accent.opacity(0.12)).frame(
-                    width: 40, height: 40)
-                Image(systemName: "cable.connector.horizontal").font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(Palette.accent)
-            }
+            Image(nsImage: BrandIcon.applicationImage(size: 44))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text("iPorts").font(.system(size: 22, weight: .semibold, design: .rounded))
@@ -61,19 +67,29 @@ struct PortsPanel: View {
                 store.selectSystemPower()
             } label: {
                 Label("功率", systemImage: "bolt").font(.system(size: 10)).padding(7)
-                    .background(Palette.raised, in: RoundedRectangle(cornerRadius: 6))
-            }.buttonStyle(.plain).foregroundStyle(Palette.secondary)
-                .help("查看整机功率；面板打开时每秒读取，关闭后暂停")
-                .accessibilityLabel("查看整机功率")
+                    .background(
+                        showsPower ? Palette.accent.opacity(0.12) : Palette.raised,
+                        in: RoundedRectangle(cornerRadius: 6))
+            }.buttonStyle(.plain).foregroundStyle(showsPower ? Palette.accent : Palette.secondary)
+                .help("查看整机功率与硬件分布；面板打开时每秒读取，关闭后暂停")
+                .accessibilityLabel("查看整机功率与硬件分布")
             Button {
-                store.showModelMap.toggle()
+                if showsPower {
+                    store.showsSystemPower = false
+                    store.selectedPortID = nil
+                    store.showModelMap = true
+                } else {
+                    store.showModelMap.toggle()
+                }
             } label: {
                 Label("机身图", systemImage: "macmini").font(.system(size: 10))
                     .padding(7).background(
-                        store.showModelMap ? Palette.accent.opacity(0.1) : Palette.raised,
+                        store.showModelMap && !showsPower ? Palette.accent.opacity(0.1) : Palette.raised,
                         in: RoundedRectangle(cornerRadius: 6))
-            }.buttonStyle(.plain).foregroundStyle(store.showModelMap ? Palette.accent : Palette.secondary)
-                .help("显示或收起机身端口图")
+            }.buttonStyle(.plain).foregroundStyle(
+                store.showModelMap && !showsPower ? Palette.accent : Palette.secondary
+            )
+            .help("显示或收起机身端口图")
             HStack(spacing: 5) {
                 Circle().fill(Palette.accent).frame(width: 5, height: 5)
                 Text(store.isVisible ? "实时 · 1 秒" : "已暂停").font(.system(size: 10, weight: .medium))
@@ -236,9 +252,7 @@ struct PortsPanel: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if store.showsSystemPower || store.selectedModelPort?.connector == .power {
-            systemPowerDetail
-        } else if let device = store.selected {
+        if let device = store.selected {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     detailHeading(device)
@@ -319,66 +333,6 @@ struct PortsPanel: View {
                 ).lineSpacing(5)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    private var systemPowerDetail: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("电源 · 系统遥测").font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(Palette.accent)
-                        Text("整机功率").font(.system(size: 19, weight: .semibold))
-                        Text(store.isVisible ? "每秒读取 · 关闭面板后暂停" : "采样已暂停")
-                            .font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        store.copySystemPower()
-                    } label: {
-                        Image(systemName: "doc.on.doc").frame(width: 28, height: 28)
-                            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 6))
-                    }.buttonStyle(.plain).disabled(store.snapshot.systemPower == nil)
-                        .accessibilityLabel("复制整机功率信息")
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("整机负载 · 系统报告值").font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                    Text(
-                        store.snapshot.systemPower?.systemWatts.map { String(format: "%.2f W", $0) }
-                            ?? "系统未提供"
-                    )
-                    .font(.system(size: 30, weight: .medium, design: .rounded)).monospacedDigit()
-                    .foregroundStyle(Palette.accent)
-                    Text("整机级遥测，非插座实测功率；数值精度与固件更新频率取决于机型和系统。")
-                        .font(.system(size: 10)).foregroundStyle(Palette.secondary).lineSpacing(3)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 9))
-                if let power = store.snapshot.systemPower {
-                    powerRow("外部电源", power.externalConnected.map { $0 ? "已连接" : "未连接" } ?? "系统未提供")
-                    powerRow("外部输入功率", power.inputWatts.map { String(format: "%.2f W", $0) } ?? "系统未提供")
-                    powerRow("读取时间", power.sampledAt.formatted(date: .omitted, time: .standard))
-                    if let reason = power.unavailableReason {
-                        Text(reason).font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                    }
-                } else {
-                    Text(store.isVisible ? "正在读取可用的功率遥测…" : "打开面板后读取可用的功率遥测。")
-                        .font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                }
-                Text("外部输入可能包含电池充电；充电器额定功率、USB 分配功率和电池功率均不作为整机功率的替代。此信息不能用于确定正在供电的是哪个插孔。")
-                    .font(.system(size: 10)).foregroundStyle(Palette.secondary).lineSpacing(4)
-                Divider()
-                Text("数据来源：系统电源遥测。无需管理员权限；当前机型可能仅提供部分指标。")
-                    .font(.system(size: 9)).foregroundStyle(Palette.secondary).lineSpacing(4)
-            }.padding(19).frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func powerRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Text(title).foregroundStyle(Palette.secondary)
-            Spacer(minLength: 0)
-            Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
-        }.font(.system(size: 11))
     }
 
     private func connectionDetails(_ connection: PortConnection, selected: PortDevice?) -> some View {
@@ -636,8 +590,10 @@ struct PortsPanel: View {
                 )
                 .monospacedDigit()
                 Spacer()
-                Toggle("内置 USB", isOn: $store.showInternal).toggleStyle(.checkbox).controlSize(.mini)
-                Text("·").foregroundStyle(Palette.secondary.opacity(0.4))
+                if !showsPower {
+                    Toggle("内置 USB", isOn: $store.showInternal).toggleStyle(.checkbox).controlSize(.mini)
+                    Text("·").foregroundStyle(Palette.secondary.opacity(0.4))
+                }
                 if let updater {
                     AppUpdateMenu(updater: updater).disabled(store.ejectingID != nil)
                     Text("·").foregroundStyle(Palette.secondary.opacity(0.4))

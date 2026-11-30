@@ -517,12 +517,20 @@ final class PortStore: ObservableObject {
         message = "已复制此端口及设备功能信息（包含序列号、MAC 地址等设备标识）。"
     }
 
+    var hardwarePowerBreakdown: HardwarePowerBreakdown {
+        HardwarePowerBreakdown(power: snapshot.systemPower, connections: connections, profile: modelProfile)
+    }
+
+    var systemPowerReport: String? {
+        snapshot.systemPower.map { $0.report + "\n\n" + hardwarePowerBreakdown.report }
+    }
+
     func copySystemPower() {
-        guard let power = snapshot.systemPower else { return }
+        guard let report = systemPowerReport else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(power.report, forType: .string)
+        NSPasteboard.general.setString(report, forType: .string)
         messageIsError = false
-        message = "已复制整机功率与统计口径。"
+        message = "已复制整机功率、电池信息、硬件分布与无法读取的项目。"
     }
 
     func requestWiFiIdentityAccess() {

@@ -1,6 +1,6 @@
 # iPorts
 
-原生 macOS 菜单栏端口查看器。点击菜单栏连接器图标展开面板；没有主窗口、Dock 图标或设置窗口。使用 AppKit + SwiftUI、IOKit 和 Disk Arbitration，使用 Sparkle 提供应用更新。
+原生 macOS 菜单栏端口查看器。点击菜单栏白色端口图标展开面板；没有主窗口、Dock 图标或设置窗口。使用 AppKit + SwiftUI、IOKit 和 Disk Arbitration，使用 Sparkle 提供应用更新。
 
 开源仓库：[mac-fantasy/iPorts](https://github.com/mac-fantasy/iPorts)。从 [GitHub Releases](https://github.com/mac-fantasy/iPorts/releases/latest) 下载 Universal ZIP，解压后将 `iPorts.app` 放入“应用程序”；支持 Apple Silicon / Intel、macOS 14+。
 
@@ -38,7 +38,7 @@ brew upgrade --cask --greedy mac-fantasy/tap/iports
 | 有线网络 | 物理以太网 / USB 网卡、接口名、控制器、MAC 地址、链路状态、协商模式、实时接收 / 发送速率 | 查看、复制详情 |
 | 无线网络 | Wi-Fi 接口、电源与连接状态、发送链路速率、802.11 协议、信道 / 频段 / 宽度、RSSI / 噪声 / 信噪比、安全模式、IP / MAC、接口实时收发速率；SSID / BSSID 需系统允许 | 查看、搜索、复制详情、按需申请网络名称权限 |
 | 蓝牙 | 当前已连接设备名称、设备类型、连接方式、地址（系统提供时）、RSSI、固件 / 服务与电量（设备提供时） | 查看、搜索、复制详情 |
-| 电源 / 整机功率 | 支持机型的整机负载、外部电源状态与输入功率；均为系统电源遥测 | 点击机身电源接口或顶部“功率”，查看、复制 |
+| 电源 / 整机功率 | 支持机型的整机负载、外部输入、电池电量 / 健康度 / 充电状态；硬件及逐端口功率可读状态、USB 分配额度、未归属功率 | 点击机身电源接口或顶部“功率”，查看、复制 |
 
 **数值不会冒充硬件实测：**
 
@@ -71,6 +71,22 @@ brew upgrade --cask --greedy mac-fantasy/tap/iports
 采集通过公开 IOKit 注册表读取 API，按需读取 `AppleSmartBattery.PowerTelemetryData` 的 `SystemLoad` / `SystemPowerIn`，将 mW 转为 W。前者是系统报告的整机负载，后者是外部电源输入，可能包含电池充电；二者均非插座功率，也不是充电器额定瓦数。数值不能用于定位实际供电插孔。固件刷新频率可能低于界面读取频率。
 
 这些驱动属性并非稳定的公开功率指标接口，依机型和 macOS 版本而异；缺失、格式异常或越界值显示“系统未提供”，不会以 USB 分配功率、电池放电或 CPU / GPU 功率之和冒充整机功率。不调用私有 SMC / IOReport 接口、不运行 `sudo powermetrics`、不请求管理员权限。本机 Mac mini 已取得遥测，其他机型按实际可用数据展示。
+
+功率页使用全宽功率流向图，按“外部电源 → 这台 Mac → 硬件分支”排列，节点显示可读取的瓦数；硬件分支包括 CPU、GPU、内存、内置存储、风扇、其他硬件和 USB / 外接端口。当前采集接口**尚未取得这些部件及端口的独立实时功率**，因此分支以虚线和“无法读取”标记，不按使用率、风扇转速或 USB 分配额度估算瓦数，也不按未知功率绘制占比。点击节点可查看原因；点击 USB / 外接节点或展开全部详情，可查看逐端口信息。左上角返回按钮或顶部“机身图”可回到端口页面。
+
+逐端口详情列出机型布局中的 USB / 雷雳接口和已发现的其他外接连接。未观察到设备的接口也保留不可读取状态，不显示成 0 W；无物理定位依据的连接标为“位置未确定”。扩展坞与其下游功能沿用端口归并，只产生一个端口入口。
+
+“未归属功率”表示整机负载中尚不能归属到具体部件的部分。当前没有独立部件实测值时，整机负载全部未归属；例如整机负载为 10 W、外部输入为 30 W，则未归属显示 10 W。整机负载不可读取时，未归属显示“无法计算”。它不是额外耗电或电源损耗，也不会把充电所用的输入差额分摊给硬件。
+
+USB 设备如提供分配额度，会在对应端口下单独注明“分配 X W（非实测）”；扩展坞及下游设备的额度逐项列出，不相加为端口实测值、不计入功率分布。硬件分布使用完整设备列表，不受搜索与类别筛选影响。复制功率信息时同时包含未归属功率、不可读取项目、原因和 USB 额度说明。
+
+### 内置电池
+
+有内置电池时，功率图增加电池节点，显示当前电量、充放电状态及可读取的电池功率。正在充电时连接外部电源与电池，放电时连接电池与电脑；功率不可读取时保留虚线。电池卡片提供当前百分比、容量健康度、系统健康状态、循环次数，以及当前状态对应的预计充满时间或续航。展开“电池详情”可查看满充 / 设计容量、电压、电流、温度及预计时间。面板每秒更新，关闭后停止；复制报告与诊断快照均包含电池信息。
+
+电量及充电状态优先读取公开 `IOPowerSources` 接口，仅识别 `InternalBattery`，不把外接 UPS 或蓝牙设备当成电脑电池。按需读取 `AppleSmartBattery` 的容量、电压、电流等属性，兼容顶层和 `BatteryData` 中的容量字段。Mac mini 等机器可能也提供 `AppleSmartBattery`，但 `BatteryInstalled=false` 时不显示虚构电池。已知 MacBook 机型暂时读不到电池信息时保留明确的缺失提示。
+
+容量健康度为满充容量与设计容量的比值，标记为“估算”，可能与“系统设置”的最大容量百分比不同；不会拿归一化的 `MaxCapacity=100` 当作 100 mAh 计算。缺少容量时，健康度显示“未提供”，系统健康状态独立展示。电池电压 × 电流换算为 W，正值表示充电、负值表示放电，方向与充放电状态冲突时不展示功率。温度仅使用 `IOPowerSources` 明确以摄氏度报告的字段，不猜测原始温度属性的单位。所有缺失、异常及预计时间哨兵值明确显示未提供，不用 0 填充；预计时间不是保证值。
 
 ## 机身图与通用端口布局
 
@@ -215,11 +231,30 @@ Sparkle 集成与签名方式参考[官方文档](https://sparkle-project.org/do
 
 ## 结构与维护
 
+### 原创应用图标
+
+图标以 USB-C 接口、分支连线和三个状态节点构成，表达端口发现、设备拓扑和实时监测。应用版采用深青色圆角底与薄荷绿渐变；菜单栏版为纯白图形、透明背景，按 24 × 20 pt 输出 1× / 2× / 3× 位图。菜单栏图片不作为系统模板重新着色，保持白色。面板左上角使用同一应用图标。
+
+矢量几何的唯一来源为 `src/iPorts/BrandIcon.swift`，由原生 Core Graphics 绘制；`assets/Brand/` 保存 PNG、SVG、ICNS 和预览图。修改图形后重新导出：
+
+```bash
+xcrun swiftc -parse-as-library src/iPorts/BrandIcon.swift scripts/create-icon.swift -o build/create-icon
+build/create-icon build/AppIcon.iconset assets/Brand
+iconutil --convert icns build/AppIcon.iconset --output assets/Brand/AppIcon.icns
+```
+
+`bash scripts/build-app.sh` 自动从相同源文件生成应用内的 `AppIcon.icns`。图标为本项目原创矢量作品，按仓库 MIT 许可证提供。
+
+### 代码结构
+
 ```text
 src/PortsCore/     数据模型、IOKit / SystemConfiguration / CoreWLAN 采集、型号与位置映射、速率计算、安全推出
                   LiveMetricsReader 独立轻量采样；SystemPowerReader 读取可用整机遥测
+                  BatteryReader 读取内置电池；BatteryReading 保存充放电状态与可用指标
+                  HardwarePowerBreakdown 汇总硬件与端口可读状态，区分实测与 USB 分配额度
                   Resources/MacCatalog.json + ModelArtwork/ 保存官方型号目录和图片
 src/iPorts/        菜单栏入口、面板、主线程状态管理、按需 Wi-Fi 名称权限、Sparkle 更新入口与弹窗焦点
+assets/Brand/      原创应用图标、白色菜单栏图标及矢量源导出
 tests/            XCTest：速率、解析、推出校验、目录、拓扑、布局、偏好与弹窗焦点；Python 发布版本测试
 resources/        应用 Info.plist（LSUIElement=true）
 scripts/          打包 / 签名更新源 / 版本校验脚本与原生图标生成器

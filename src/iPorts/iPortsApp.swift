@@ -164,12 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let item = NSStatusBar.system.statusItem(withLength: 30)
         statusItem = item
         if let button = item.button {
-            let image =
-                NSImage(
-                    systemSymbolName: "cable.connector.horizontal", accessibilityDescription: "iPorts 外接端口")
-                ?? NSImage(systemSymbolName: "cable.connector", accessibilityDescription: "iPorts")
-            image?.isTemplate = true
-            button.image = image
+            button.image = BrandIcon.menuBarImage()
             button.toolTip = "iPorts · 外接设备与端口"
             button.target = self
             button.action = #selector(togglePopover)
