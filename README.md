@@ -180,6 +180,8 @@ build/iPorts.app/Contents/MacOS/iPorts --diagnose-live
 # 已在功率页授权后，单次读取硬件功率（JSON）
 /Applications/iPorts.app/Contents/MacOS/iPorts --diagnose-hardware-power
 /Applications/iPorts.app/Contents/MacOS/iPorts --power-service-status
+# 排查系统输出格式：只运行功率采样器，不采集进程列表
+/Applications/iPorts.app/Contents/MacOS/iPorts --diagnose-hardware-power-raw
 
 # 开发时启动并展开面板
 build/iPorts.app/Contents/MacOS/iPorts --show-popover

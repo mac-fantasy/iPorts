@@ -36,6 +36,22 @@ final class HardwarePowerReadingTests: XCTestCase {
         XCTAssertEqual(HardwarePowerReading.parse(Data(text.utf8)).watts, [.cpu: 3, .gpu: 0.025])
     }
 
+    func testDedicatedGPUSamplerTakesPriorityOverProcessorSectionEstimate() {
+        let text = """
+            *** Sampled system activity (1 second elapsed) ***
+            **** Processor usage ****
+            CPU Power: 2344 mW
+            GPU Power: 539 mW
+            ANE Power: 0 mW
+            Combined Power (CPU + GPU + ANE): 2883 mW
+            **** GPU usage ****
+            GPU Power: 550 mW
+            """
+        XCTAssertEqual(
+            HardwarePowerReading.parse(Data(text.utf8)).watts, [.cpu: 2.344, .gpu: 0.55, .ane: 0])
+        XCTAssertTrue(HardwarePowerReading.parse(Data((text + "\n" + text).utf8)).watts.isEmpty)
+    }
+
     func testValidatesConstructedReadingsAndRoundTrips() throws {
         let reading = HardwarePowerReading(watts: [.cpu: .infinity, .gpu: -2, .ane: 0, .memory: 20_000])
         XCTAssertEqual(reading.watts, [.ane: 0])

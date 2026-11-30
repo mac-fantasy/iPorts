@@ -61,10 +61,7 @@ private final class PowerSampler: @unchecked Sendable {
                 reply(nil, "系统功率采样失败或超时；此机型可能不支持所选指标。")
                 return
             }
-            let reading = HardwarePowerReading.parse(data)
-            do { reply(try JSONEncoder().encode(reading), nil) } catch {
-                reply(nil, "无法编码硬件功率读数。")
-            }
+            reply(data, nil)
         }
     }
 }
@@ -87,11 +84,16 @@ private final class PowerReply: @unchecked Sendable {
 }
 
 private final class PowerListener: NSObject, NSXPCListenerDelegate {
-    let clientRequirement: String
+    let appExecutable: URL
 
-    init(clientRequirement: String) { self.clientRequirement = clientRequirement }
+    init(appExecutable: URL) { self.appExecutable = appExecutable }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        // The host application can update while the idle service is still alive.
+        // Validate the currently installed host instead of retaining its old hash.
+        guard let clientRequirement = try? PowerServiceIdentity.requirement(for: appExecutable) else {
+            return false
+        }
         connection.setCodeSigningRequirement(clientRequirement)
         connection.exportedInterface = NSXPCInterface(with: PowerSamplingService.self)
         let service = PowerConnection()
@@ -108,8 +110,7 @@ enum PowerHelper {
     static func main() throws {
         let executable = try PowerServiceIdentity.executableURL()
         let appExecutable = executable.deletingLastPathComponent().appendingPathComponent("iPorts")
-        let delegate = try PowerListener(
-            clientRequirement: PowerServiceIdentity.requirement(for: appExecutable))
+        let delegate = PowerListener(appExecutable: appExecutable)
         let listener = NSXPCListener(machServiceName: PowerServiceIdentity.name)
         listener.delegate = delegate
         listener.resume()

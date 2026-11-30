@@ -214,6 +214,10 @@ final class HardwarePowerAccess: ObservableObject {
 
 enum PowerServiceClient {
     static func read() async throws -> HardwarePowerReading {
+        HardwarePowerReading.parse(try await readRaw())
+    }
+
+    static func readRaw() async throws -> Data {
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/iPortsPowerHelper")
         let requirement = try PowerServiceIdentity.requirement(for: helper)
         let connection = NSXPCConnection(machServiceName: PowerServiceIdentity.name, options: .privileged)
@@ -238,12 +242,12 @@ private struct PowerServiceError: LocalizedError {
 final class PowerSampleRequest: @unchecked Sendable {
     private let connection: NSXPCConnection
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<HardwarePowerReading, Error>?
-    private var result: Result<HardwarePowerReading, Error>?
+    private var continuation: CheckedContinuation<Data, Error>?
+    private var result: Result<Data, Error>?
 
     init(connection: NSXPCConnection) { self.connection = connection }
 
-    func read() async throws -> HardwarePowerReading {
+    func read() async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             lock.lock()
             if let result {
@@ -277,16 +281,12 @@ final class PowerSampleRequest: @unchecked Sendable {
                     self?.finish(.failure(PowerServiceError(message: error ?? "功率服务未返回数据。")))
                     return
                 }
-                do {
-                    let decoded = try JSONDecoder().decode(HardwarePowerReading.self, from: data)
-                    let reading = HardwarePowerReading(watts: decoded.watts, sampledAt: decoded.sampledAt)
-                    self?.finish(.success(reading))
-                } catch { self?.finish(.failure(error)) }
+                self?.finish(.success(data))
             }
         }
     }
 
-    func finish(_ next: Result<HardwarePowerReading, Error>) {
+    func finish(_ next: Result<Data, Error>) {
         lock.lock()
         guard result == nil else {
             lock.unlock()

@@ -21,21 +21,43 @@ public struct HardwarePowerReading: Codable, Sendable {
             pattern: #"^\s*(CPU|GPU|ANE|DRAM) Power:\s*([0-9]+(?:\.[0-9]+)?)\s*(mW|W)\s*$"#,
             options: [.anchorsMatchLines])
         let text = String(decoding: data, as: UTF8.self)
+        let lines = text.components(separatedBy: .newlines)
+        guard lines.filter({ $0.hasPrefix("*** Sampled system activity") }).count <= 1 else {
+            return HardwarePowerReading(watts: [:], sampledAt: sampledAt)
+        }
         let names: [String: PowerComponent] = ["CPU": .cpu, "GPU": .gpu, "ANE": .ane, "DRAM": .memory]
         var readings: [PowerComponent: Double] = [:]
+        var priorities: [PowerComponent: Int] = [:]
         var duplicated = Set<PowerComponent>()
-        for match in expression.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            let parts = (1...3).compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
+        var section = ""
+        for line in lines {
+            if line.hasPrefix("**** ") {
+                section = line
+                continue
+            }
+            guard let match = expression.firstMatch(in: line, range: NSRange(line.startIndex..., in: line))
+            else {
+                continue
+            }
+            let parts = (1...3).compactMap { Range(match.range(at: $0), in: line).map { String(line[$0]) } }
             guard parts.count == 3, let component = names[parts[0]], let amount = Double(parts[1]) else {
                 continue
             }
             let watts = parts[2] == "mW" ? amount / 1_000 : amount
             guard watts.isFinite, watts <= 10_000 else { continue }
-            // Some OS versions repeat the same GPU rail in the CPU and GPU
-            // sampler sections. Conflicting values are ambiguous; identical
-            // values describe the same rail and must be counted only once.
-            if let previous = readings[component], previous != watts { duplicated.insert(component) }
+            // cpu_power also reports a GPU estimate. Prefer the dedicated GPU
+            // sampler when both sections exist; never add or average them.
+            let priority = component == .gpu && section == "**** GPU usage ****" ? 2 : 1
+            if let previousPriority = priorities[component] {
+                if priority < previousPriority { continue }
+                if priority > previousPriority {
+                    duplicated.remove(component)
+                } else if let previous = readings[component], previous != watts {
+                    duplicated.insert(component)
+                }
+            }
             readings[component] = watts
+            priorities[component] = priority
         }
         for component in duplicated { readings.removeValue(forKey: component) }
         return HardwarePowerReading(watts: readings, sampledAt: sampledAt)

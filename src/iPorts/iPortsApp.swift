@@ -25,6 +25,15 @@ enum IPortsApp {
             print("\(access.state.title)：\(access.detail)")
             return
         }
+        if CommandLine.arguments.contains("--diagnose-hardware-power-raw") {
+            do {
+                FileHandle.standardOutput.write(try await PowerServiceClient.readRaw())
+            } catch {
+                FileHandle.standardError.write(Data("硬件功率读取失败：\(error.localizedDescription)\n".utf8))
+                exit(1)
+            }
+            return
+        }
         if CommandLine.arguments.contains("--diagnose-hardware-power") {
             do {
                 let reading = try await PowerServiceClient.read()
