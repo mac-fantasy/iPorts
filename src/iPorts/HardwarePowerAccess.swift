@@ -30,7 +30,13 @@ private struct SystemPowerService: PowerServiceManaging {
     private let service = SMAppService.daemon(plistName: PowerServiceIdentity.plistName)
     var status: SMAppService.Status { service.status }
     func register() throws { try service.register() }
-    func unregister() async throws { try await service.unregister() }
+    func unregister() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            service.unregister { error in
+                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+            }
+        }
+    }
     func openSettings() { SMAppService.openSystemSettingsLoginItems() }
 }
 
