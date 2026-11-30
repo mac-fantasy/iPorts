@@ -46,7 +46,7 @@ final class PortStoreTests: XCTestCase {
         XCTAssertEqual(store.systemPowerReport, report)
         XCTAssertTrue(report.contains("外部电源输入：30.00 W"))
         XCTAssertTrue(report.contains("未归属功率：10.00 W"))
-        XCTAssertTrue(report.contains("CPU：无法读取"))
+        XCTAssertTrue(report.contains("CPU：需要授权"))
         XCTAssertTrue(report.contains("USB 分配 0.50 W（非实测，不计入分布）"))
     }
 

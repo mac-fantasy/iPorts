@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import PortsCore
+import PowerSupport
 
 @MainActor
 final class PortStore: ObservableObject {
@@ -32,6 +33,8 @@ final class PortStore: ObservableObject {
     @Published private(set) var modelVariantID: String?
     @Published private(set) var artworkRevision = 0
     @Published private(set) var modelProfile: MacModelProfile?
+    @Published private(set) var hardwarePowerReading: HardwarePowerReading?
+    let hardwarePowerAccess: HardwarePowerAccess
 
     private let scanner: any PortScanning
     private let liveSampler: any LiveSampling
@@ -57,6 +60,7 @@ final class PortStore: ObservableObject {
         liveInterval: Duration = .seconds(1), discoveryInterval: Duration = .seconds(5)
     ) {
         self.preferences = preferences
+        hardwarePowerAccess = HardwarePowerAccess(preferences: preferences)
         self.scanner = scanner
         self.liveSampler = liveSampler
         self.liveInterval = liveInterval
@@ -66,6 +70,7 @@ final class PortStore: ObservableObject {
             hasScanned = true
             rebuildMapping()
         }
+        hardwarePowerAccess.onReadingChange = { [weak self] in self?.hardwarePowerReading = $0 }
     }
 
     var modelVariants: [OfficialMacModel] {
@@ -423,6 +428,7 @@ final class PortStore: ObservableObject {
     func setVisible(_ visible: Bool) {
         guard isVisible != visible else { return }
         isVisible = visible
+        hardwarePowerAccess.setVisible(visible)
         monitoringSession = UUID()
         let session = monitoringSession
         polling?.cancel()
@@ -518,7 +524,9 @@ final class PortStore: ObservableObject {
     }
 
     var hardwarePowerBreakdown: HardwarePowerBreakdown {
-        HardwarePowerBreakdown(power: snapshot.systemPower, connections: connections, profile: modelProfile)
+        HardwarePowerBreakdown(
+            power: snapshot.systemPower, connections: connections, profile: modelProfile,
+            reading: hardwarePowerReading, accessEnabled: hardwarePowerAccess.state == .ready)
     }
 
     var systemPowerReport: String? {

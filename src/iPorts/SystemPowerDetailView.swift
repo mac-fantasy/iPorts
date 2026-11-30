@@ -11,6 +11,7 @@ struct SystemPowerDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                HardwarePowerPermissionView(access: store.hardwarePowerAccess)
                 PowerFlowDiagram(
                     power: store.snapshot.systemPower, breakdown: breakdown,
                     computerSymbol: store.modelProfile?.family.symbol ?? "desktopcomputer",
@@ -79,7 +80,7 @@ struct SystemPowerDetailView: View {
                 Text("\(breakdown.unreadableCount) 项无法读取")
                     .font(.system(size: 10)).foregroundStyle(.orange)
             }
-            Text("当前未取得各部件的独立功率，整机负载全部未归属。无法读取不代表 0 W；未归属也不等于电源损耗。")
+            Text("部件功率为系统估算，与整机遥测口径不同，不直接相减或绘制占比。未读取不代表 0 W；这里保留未做分摊的整机负载。")
                 .font(.system(size: 10)).foregroundStyle(Palette.secondary).lineSpacing(3)
         }.padding(14).background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
     }
@@ -93,7 +94,8 @@ struct SystemPowerDetailView: View {
                         Image(systemName: item.symbol).frame(width: 16).foregroundStyle(Palette.secondary)
                         Text(item.title).font(.system(size: 11, weight: .medium))
                         Spacer(minLength: 8)
-                        Text("无法读取").font(.system(size: 10)).foregroundStyle(.orange)
+                        Text(item.statusTitle).font(.system(size: 10))
+                            .foregroundStyle(item.watts == nil ? Color.orange : Palette.accent)
                     }
                     Text(item.unavailableReason).font(.system(size: 10)).foregroundStyle(Palette.secondary)
                     if !item.detail.isEmpty {
@@ -128,7 +130,7 @@ struct SystemPowerDetailView: View {
                 Text(store.isVisible ? "正在读取可用的功率遥测…" : "打开面板后读取可用的功率遥测。")
             }
             Text("外部输入可能包含电池充电，图中连线仅示意连接关系。USB 分配额度不计入实际功率。所有数值为系统遥测，非插座实测。")
-            Text("点击硬件节点查看原因；展开详情查看逐端口信息。无需管理员权限。")
+            Text("整机遥测无需管理员权限；部件功率需在上方启用系统辅助服务。点击节点查看指标来源与限制。")
         }.font(.system(size: 10)).foregroundStyle(Palette.secondary).lineSpacing(3)
     }
 }
@@ -138,6 +140,8 @@ private struct PowerFlowNode: Identifiable {
     let title: String
     let symbol: String
     let reason: String
+    var watts: Double? = nil
+    var statusTitle: String = "系统未提供"
 }
 
 private struct PowerFlowDiagram: View {
@@ -149,7 +153,7 @@ private struct PowerFlowDiagram: View {
 
     private let computerColor = Color(red: 0.48, green: 0.70, blue: 1)
     private let leafWidth: CGFloat = 172
-    private let diagramHeight: CGFloat = 366
+    private let diagramHeight: CGFloat = 417
 
     var body: some View {
         VStack(spacing: 0) {
@@ -183,7 +187,9 @@ private struct PowerFlowDiagram: View {
                         ).stroke(
                             selectedHardwareID == item.id
                                 ? computerColor.opacity(0.7) : Palette.secondary.opacity(0.30),
-                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 5]))
+                            style: StrokeStyle(
+                                lineWidth: item.watts == nil ? 1.5 : 2.5, lineCap: .round,
+                                dash: item.watts == nil ? [3, 5] : []))
                         hardwareNode(item)
                             .frame(width: leafWidth, height: 42)
                             .position(x: width - leafWidth / 2, y: y)
@@ -296,7 +302,8 @@ private struct PowerFlowDiagram: View {
                     .foregroundStyle(selected ? computerColor : Palette.secondary).frame(width: 20)
                 Text(item.title).font(.system(size: 11, weight: .medium))
                 Spacer(minLength: 0)
-                Text("无法读取").font(.system(size: 9)).foregroundStyle(.orange.opacity(0.85))
+                Text(item.statusTitle).font(.system(size: 9))
+                    .foregroundStyle(item.watts == nil ? Color.orange.opacity(0.85) : Palette.accent)
             }.padding(.horizontal, 11).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     selected ? computerColor.opacity(0.09) : Palette.raised.opacity(0.55),
@@ -306,12 +313,14 @@ private struct PowerFlowDiagram: View {
                     RoundedRectangle(cornerRadius: 10)
                         .stroke(selected ? computerColor.opacity(0.45) : Palette.line, lineWidth: 1))
         }.buttonStyle(.plain).help(item.reason)
-            .accessibilityLabel("\(item.title)，无法读取。点击查看详情")
+            .accessibilityLabel("\(item.title)，\(item.statusTitle)。点击查看详情")
     }
 
     private var destinations: [PowerFlowNode] {
         breakdown.components.map {
-            PowerFlowNode(id: $0.id, title: $0.title, symbol: $0.symbol, reason: $0.unavailableReason)
+            PowerFlowNode(
+                id: $0.id, title: $0.title, symbol: $0.symbol, reason: $0.unavailableReason,
+                watts: $0.watts, statusTitle: $0.statusTitle)
         } + [
             PowerFlowNode(
                 id: "ports", title: "USB / 外接", symbol: "cable.connector",

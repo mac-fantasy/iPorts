@@ -70,15 +70,28 @@ brew upgrade --cask --greedy mac-fantasy/tap/iports
 
 采集通过公开 IOKit 注册表读取 API，按需读取 `AppleSmartBattery.PowerTelemetryData` 的 `SystemLoad` / `SystemPowerIn`，将 mW 转为 W。前者是系统报告的整机负载，后者是外部电源输入，可能包含电池充电；二者均非插座功率，也不是充电器额定瓦数。数值不能用于定位实际供电插孔。固件刷新频率可能低于界面读取频率。
 
-这些驱动属性并非稳定的公开功率指标接口，依机型和 macOS 版本而异；缺失、格式异常或越界值显示“系统未提供”，不会以 USB 分配功率、电池放电或 CPU / GPU 功率之和冒充整机功率。不调用私有 SMC / IOReport 接口、不运行 `sudo powermetrics`、不请求管理员权限。本机 Mac mini 已取得遥测，其他机型按实际可用数据展示。
+这些驱动属性并非稳定的公开功率指标接口，依机型和 macOS 版本而异；缺失、格式异常或越界值显示“系统未提供”，不会以 USB 分配功率、电池放电或 CPU / GPU 功率之和冒充整机功率。整机遥测不需要管理员权限。本机 Mac mini 已取得遥测，其他机型按实际可用数据展示。
 
-功率页使用全宽功率流向图，按“外部电源 → 这台 Mac → 硬件分支”排列，节点显示可读取的瓦数；硬件分支包括 CPU、GPU、内存、内置存储、风扇、其他硬件和 USB / 外接端口。当前采集接口**尚未取得这些部件及端口的独立实时功率**，因此分支以虚线和“无法读取”标记，不按使用率、风扇转速或 USB 分配额度估算瓦数，也不按未知功率绘制占比。点击节点可查看原因；点击 USB / 外接节点或展开全部详情，可查看逐端口信息。左上角返回按钮或顶部“机身图”可回到端口页面。
+功率页使用全宽功率流向图，按“外部电源 → 这台 Mac → 硬件分支”排列。CPU、GPU、神经引擎和内存节点显示系统提供的独立功率；内置存储、风扇、其他硬件和 USB / 外接端口目前没有可用的独立功率源。已读取节点显示瓦数与实线，未启用的指标显示“需要授权”，已授权但缺失的指标显示“系统未提供”；不按使用率、风扇转速或 USB 分配额度估算瓦数。点击节点可查看来源和原因；点击 USB / 外接节点或展开全部详情，可查看逐端口信息。
 
 逐端口详情列出机型布局中的 USB / 雷雳接口和已发现的其他外接连接。未观察到设备的接口也保留不可读取状态，不显示成 0 W；无物理定位依据的连接标为“位置未确定”。扩展坞与其下游功能沿用端口归并，只产生一个端口入口。
 
-“未归属功率”表示整机负载中尚不能归属到具体部件的部分。当前没有独立部件实测值时，整机负载全部未归属；例如整机负载为 10 W、外部输入为 30 W，则未归属显示 10 W。整机负载不可读取时，未归属显示“无法计算”。它不是额外耗电或电源损耗，也不会把充电所用的输入差额分摊给硬件。
+“未归属功率”保留未做分摊的整机负载。`powermetrics` 部件功率为系统估算，与整机遥测的统计口径和采样时段不同，因此不直接相减，也不把它们画成加总为 100% 的占比。例如整机负载为 10 W、外部输入为 30 W，仍显示 10 W；它不是额外耗电或电源损耗。整机负载不可读取时显示“无法计算”。
 
 USB 设备如提供分配额度，会在对应端口下单独注明“分配 X W（非实测）”；扩展坞及下游设备的额度逐项列出，不相加为端口实测值、不计入功率分布。硬件分布使用完整设备列表，不受搜索与类别筛选影响。复制功率信息时同时包含未归属功率、不可读取项目、原因和 USB 额度说明。
+
+### 启用硬件功率读取
+
+1. 将完整的 `iPorts.app` 安装到 `/Applications`，打开顶部“功率”。
+2. 点击“启用并授权…”。应用通过 macOS `SMAppService` 注册随包提供的功率辅助服务，不会要求输入或保存密码。
+3. 如显示“等待系统授权”，在打开的「系统设置 → 通用 → 登录项与扩展」中允许 iPorts 后台服务；管理员认证由系统处理。返回功率页后自动检测权限并开始读取。
+4. 点击“关闭”停止采样并注销服务；也可在系统设置中撤销后台服务权限。卸载应用前建议先关闭此功能。
+
+辅助服务只运行固定参数的系统 `/usr/bin/powermetrics`，每次采样 1 秒、只取一个样本，单次超时后终止。只在面板打开且授权有效时请求采样；关闭面板、禁用功能或应用退出会断开连接并终止当前请求。服务不接受调用者指定命令、参数、路径或输出文件；双方通过 XPC 校验随同安装的可执行文件签名。服务由系统按需唤起，空闲时不采样。
+
+Apple Silicon 上尝试读取 CPU、GPU、ANE；Intel 上尝试 CPU、GPU。只有系统输出明确命名并带 `mW` / `W` 单位的指标才展示；内存仅在明确提供 `DRAM Power` 时显示，不将 CPU、SoC 或封装功率冒充内存功率。`powermetrics` 报告的是**系统估算功率**，不能用于跨设备精度比较。权限不保证设备提供所有指标；没有通用权限开关能让任意 USB / 雷雳端口、风扇或 SSD 都提供独立瓦数。
+
+首次启用需要系统批准后台服务；未启用、拒绝或撤销授权不影响普通端口扫描、网络流量、整机和电池遥测。新版本辅助服务随 `.app` 一起更新；检测到辅助程序签名变化时，功率页会显示“辅助服务需要更新”，点击“更新并授权…”完成重新注册。如系统要求重新批准，请在系统设置中允许。不要只替换包内某一个可执行文件。参考 [Apple Service Management](https://developer.apple.com/documentation/servicemanagement)；指标含义以本机 `man powermetrics` 为准。
 
 ### 内置电池
 
@@ -164,6 +177,10 @@ build/iPorts.app/Contents/MacOS/iPorts --diagnose
 # 只读轻量诊断：连续采集 3 个网络 / 功率样本，间隔约 1 秒，不运行 system_profiler
 build/iPorts.app/Contents/MacOS/iPorts --diagnose-live
 
+# 已在功率页授权后，单次读取硬件功率（JSON）
+/Applications/iPorts.app/Contents/MacOS/iPorts --diagnose-hardware-power
+/Applications/iPorts.app/Contents/MacOS/iPorts --power-service-status
+
 # 开发时启动并展开面板
 build/iPorts.app/Contents/MacOS/iPorts --show-popover
 
@@ -227,7 +244,7 @@ Sparkle 集成与签名方式参考[官方文档](https://sparkle-project.org/do
 
 操作前和卸载后均重新核对 BSD 名称、IORegistry ID、外接属性、整盘属性、物理磁盘祖先，防止设备拔插后 `diskN` 被复用。内部盘、分区、磁盘镜像和身份不明的设备不能操作。若卸载成功但推出失败，提示会明确说明磁盘可能已卸载；可在“磁盘工具”中检查并重新挂载。
 
-没有通用的公开 API 能安全断开所有键盘、声卡、显示器、集线器，或切断任意物理端口供电。当前版本仅对外接存储提供逻辑断开，不调用私有 API、不安装驱动、不请求管理员权限。
+没有通用的公开 API 能安全断开所有键盘、声卡、显示器、集线器，或切断任意物理端口供电。当前版本仅对外接存储提供逻辑断开；推出操作不安装驱动、不请求管理员权限。可选的硬件功率服务授权见上文。
 
 ## 结构与维护
 
@@ -248,15 +265,17 @@ iconutil --convert icns build/AppIcon.iconset --output assets/Brand/AppIcon.icns
 ### 代码结构
 
 ```text
+src/PowerSupport/  硬件功率数据、明确单位解析、XPC 协议与签名校验
+src/iPortsPowerHelper/ 系统管理的功率采样辅助服务，只执行固定的 powermetrics 请求
 src/PortsCore/     数据模型、IOKit / SystemConfiguration / CoreWLAN 采集、型号与位置映射、速率计算、安全推出
                   LiveMetricsReader 独立轻量采样；SystemPowerReader 读取可用整机遥测
                   BatteryReader 读取内置电池；BatteryReading 保存充放电状态与可用指标
                   HardwarePowerBreakdown 汇总硬件与端口可读状态，区分实测与 USB 分配额度
                   Resources/MacCatalog.json + ModelArtwork/ 保存官方型号目录和图片
-src/iPorts/        菜单栏入口、面板、主线程状态管理、按需 Wi-Fi 名称权限、Sparkle 更新入口与弹窗焦点
+src/iPorts/        菜单栏入口、面板、主线程状态管理、按需 Wi-Fi 名称权限、功率服务授权与状态、Sparkle 更新入口与弹窗焦点
 assets/Brand/      原创应用图标、白色菜单栏图标及矢量源导出
 tests/            XCTest：速率、解析、推出校验、目录、拓扑、布局、偏好与弹窗焦点；Python 发布版本测试
-resources/        应用 Info.plist（LSUIElement=true）
+resources/        应用 Info.plist（LSUIElement=true）、功率服务 LaunchDaemon 配置
 scripts/          打包 / 签名更新源 / 版本校验脚本与原生图标生成器
 .github/workflows/ 持续集成和 tag 发布
 ```

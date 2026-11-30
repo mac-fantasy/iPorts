@@ -7,6 +7,38 @@ import SwiftUI
 enum IPortsApp {
     @MainActor
     static func main() async {
+        if CommandLine.arguments.contains("--power-service-status") {
+            let access = HardwarePowerAccess()
+            access.refreshState()
+            print(access.state.title)
+            return
+        }
+        if CommandLine.arguments.contains("--enable-power-service") {
+            let access = HardwarePowerAccess()
+            await access.enable()
+            print("\(access.state.title)：\(access.detail)")
+            return
+        }
+        if CommandLine.arguments.contains("--disable-power-service") {
+            let access = HardwarePowerAccess()
+            await access.disable()
+            print("\(access.state.title)：\(access.detail)")
+            return
+        }
+        if CommandLine.arguments.contains("--diagnose-hardware-power") {
+            do {
+                let reading = try await PowerServiceClient.read()
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                encoder.dateEncodingStrategy = .iso8601
+                FileHandle.standardOutput.write(try encoder.encode(reading))
+                FileHandle.standardOutput.write(Data("\n".utf8))
+            } catch {
+                FileHandle.standardError.write(Data("硬件功率读取失败：\(error.localizedDescription)\n".utf8))
+                exit(1)
+            }
+            return
+        }
         if CommandLine.arguments.contains("--diagnose-live") {
             let reader = LiveMetricsReader()
             var samples: [LiveMetricsSnapshot] = []

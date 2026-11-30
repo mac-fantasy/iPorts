@@ -1,4 +1,5 @@
 import Foundation
+import PowerSupport
 import XCTest
 
 @testable import PortsCore
@@ -20,7 +21,7 @@ final class HardwarePowerTests: XCTestCase {
         let value = breakdown(power: SystemPowerReading(systemWatts: 10, inputWatts: 30))
         XCTAssertEqual(value.systemWatts, 10)
         XCTAssertEqual(value.unattributedWatts, 10)
-        XCTAssertEqual(value.components.map(\.title), ["CPU", "GPU", "内存", "内置存储", "风扇", "其他硬件"])
+        XCTAssertEqual(value.components.map(\.title), ["CPU", "GPU", "神经引擎", "内存", "内置存储", "风扇", "其他硬件"])
         XCTAssertTrue(value.components.allSatisfy { !$0.unavailableReason.isEmpty })
         XCTAssertTrue(value.report.contains("未归属功率：10.00 W"))
         XCTAssertTrue(value.report.contains("未读取不代表 0 W"))
@@ -32,7 +33,7 @@ final class HardwarePowerTests: XCTestCase {
             let value = breakdown(power: power)
             XCTAssertNil(value.unattributedWatts)
             XCTAssertTrue(value.report.contains("未归属功率：无法计算"))
-            XCTAssertTrue(value.report.contains("CPU：无法读取"))
+            XCTAssertTrue(value.report.contains("CPU：需要授权"))
         }
         XCTAssertEqual(breakdown(power: SystemPowerReading(systemWatts: 0)).unattributedWatts, 0)
     }
@@ -64,7 +65,7 @@ final class HardwarePowerTests: XCTestCase {
         XCTAssertEqual(value.ports.count, 6)
         XCTAssertTrue(value.ports.allSatisfy { $0.detail.contains("未观察到设备") })
         XCTAssertTrue(value.ports.allSatisfy { !$0.unavailableReason.isEmpty && $0.allocations.isEmpty })
-        XCTAssertEqual(value.unreadableCount, 12)
+        XCTAssertEqual(value.unreadableCount, 13)
         XCTAssertFalse(value.ports.contains { $0.title.contains("电源") })
     }
 
@@ -92,5 +93,28 @@ final class HardwarePowerTests: XCTestCase {
         XCTAssertTrue(value.ports.isEmpty)
         XCTAssertEqual(value.unattributedWatts, 10)
         XCTAssertFalse(value.report.contains("USB 分配"))
+    }
+
+    func testAuthorizedRailReadingsShowValuesWithoutSubtractingEstimatesFromSystemTelemetry() {
+        let value = HardwarePowerBreakdown(
+            power: SystemPowerReading(systemWatts: 10), connections: [], profile: nil,
+            reading: HardwarePowerReading(watts: [.cpu: 2, .gpu: 0, .ane: 0.1]), accessEnabled: true)
+        XCTAssertEqual(value.readableCount, 3)
+        XCTAssertEqual(value.unreadableCount, 4)
+        XCTAssertEqual(value.unattributedWatts, 10)
+        XCTAssertEqual(value.components.first { $0.id == "cpu" }?.statusTitle, "2.00 W")
+        XCTAssertEqual(value.components.first { $0.id == "gpu" }?.statusTitle, "0.00 W")
+        XCTAssertEqual(value.components.first { $0.id == "memory" }?.statusTitle, "系统未提供")
+        XCTAssertTrue(value.report.contains("已读取独立功率：3 项"))
+        XCTAssertTrue(value.report.contains("系统估算"))
+    }
+
+    func testAuthorizedButMissingMetricsAreDifferentFromPermissionRequests() {
+        let value = HardwarePowerBreakdown(
+            power: nil, connections: [], profile: nil,
+            reading: HardwarePowerReading(watts: [:]), accessEnabled: true)
+        XCTAssertEqual(value.readableCount, 0)
+        XCTAssertTrue(value.components.allSatisfy { !$0.needsAuthorization })
+        XCTAssertFalse(value.report.contains("需要授权"))
     }
 }

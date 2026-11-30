@@ -28,7 +28,16 @@ trap 'rm -rf "$staging_dir"' EXIT
 app_dir="$staging_dir/iPorts.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$bin_dir/iPorts" "$app_dir/Contents/MacOS/iPorts"
+cp "$bin_dir/iPortsPowerHelper" "$app_dir/Contents/MacOS/iPortsPowerHelper"
+mkdir -p "$app_dir/Contents/Library/LaunchDaemons"
+cp resources/local.iports.power-helper.plist "$app_dir/Contents/Library/LaunchDaemons/"
+codesign --force --sign - --identifier local.iports.power-helper "$app_dir/Contents/MacOS/iPortsPowerHelper"
 actual_architectures="$(xcrun lipo -archs "$app_dir/Contents/MacOS/iPorts")"
+helper_architectures="$(xcrun lipo -archs "$app_dir/Contents/MacOS/iPortsPowerHelper")"
+if [[ "$helper_architectures" != "$actual_architectures" ]]; then
+    printf 'Helper architectures differ from application: %s\n' "$helper_architectures" >&2
+    exit 1
+fi
 if [[ "$architecture" == universal ]]; then
     case "$actual_architectures" in
         'arm64 x86_64'|'x86_64 arm64') ;;
@@ -70,6 +79,7 @@ xcrun swiftc -parse-as-library src/iPorts/BrandIcon.swift scripts/create-icon.sw
 "$repo_dir/build/create-icon" "$repo_dir/build/AppIcon.iconset"
 iconutil --convert icns "$repo_dir/build/AppIcon.iconset" --output "$app_dir/Contents/Resources/AppIcon.icns"
 plutil -lint "$app_dir/Contents/Info.plist"
+plutil -lint "$app_dir/Contents/Library/LaunchDaemons/local.iports.power-helper.plist"
 # Ad-hoc builds cannot enable Library Validation when loading Sparkle's separate signature.
 codesign --force --sign - "$app_dir"
 codesign --verify --deep --strict "$app_dir"
